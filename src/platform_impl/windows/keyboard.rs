@@ -14,7 +14,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_CONTROL, VK_DECIMAL, VK_DELETE, VK_DIVIDE, VK_DOWN, VK_END, VK_F4, VK_HOME, VK_INSERT,
     VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_MULTIPLY, VK_NEXT, VK_NUMLOCK,
     VK_NUMPAD0, VK_NUMPAD1, VK_NUMPAD2, VK_NUMPAD3, VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD7,
-    VK_NUMPAD8, VK_NUMPAD9, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT,
+    VK_NUMPAD8, VK_NUMPAD9, VK_PACKET, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT,
     VK_RWIN, VK_SCROLL, VK_SHIFT, VK_SUBTRACT, VK_UP,
 };
 use windows_sys::Win32::UI::TextServices::HKL;
@@ -541,7 +541,10 @@ impl PartialKeyEventInfo {
 
         let logical_key = if let Some(key) = code_as_key.clone() {
             PartialLogicalKey::This(key)
-        } else if is_pressed && key_is_char && !mods.contains(WindowsModifiers::CONTROL) {
+        } else if is_pressed
+            && (key_is_char || vkey == VK_PACKET)
+            && !mods.contains(WindowsModifiers::CONTROL)
+        {
             // In some cases we want to use the UNICHAR text for logical_key in order to allow
             // dead keys to have an effect on the character reported by `logical_key`.
             PartialLogicalKey::TextOr(preliminary_logical_key)
