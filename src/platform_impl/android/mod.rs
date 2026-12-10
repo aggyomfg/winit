@@ -472,12 +472,66 @@ impl<T: 'static> EventLoop<T> {
                     },
                 }
             },
+            #[cfg(feature = "android-game-activity")]
+            InputEvent::TextEvent(_) => {
+                // Editors consume the shared text state with its selection and composition metadata.
+                callback(event::Event::WindowEvent {
+                    window_id: window::WindowId(WindowId),
+                    event: event::WindowEvent::RedrawRequested,
+                }, self.window_target());
+            },
+            #[cfg(feature = "android-game-activity")]
+            InputEvent::TextAction(action) => self.handle_text_action(*action, callback),
             _ => {
                 warn!("Unknown android_activity input event {event:?}")
             },
         }
 
         input_status
+    }
+
+    #[cfg(feature = "android-game-activity")]
+    fn handle_text_action<F>(&mut self, action: android_activity::input::TextInputAction, callback: &mut F)
+    where F: FnMut(event::Event<T>, &RootAEL),
+    {
+        use android_activity::input::TextInputAction;
+        let code = match action {
+            TextInputAction::Next | TextInputAction::Previous => Keycode::Tab,
+            TextInputAction::None | TextInputAction::Unspecified | TextInputAction::Go
+            | TextInputAction::Search | TextInputAction::Send | TextInputAction::Done => Keycode::Enter,
+            _ => return,
+        };
+        let previous = matches!(action, TextInputAction::Previous);
+        if previous {
+            callback(event::Event::WindowEvent {
+                window_id: window::WindowId(WindowId),
+                event: event::WindowEvent::ModifiersChanged(crate::keyboard::ModifiersState::SHIFT.into()),
+            }, self.window_target());
+        }
+        for state in [event::ElementState::Pressed, event::ElementState::Released] {
+            callback(event::Event::WindowEvent {
+                window_id: window::WindowId(WindowId),
+                event: event::WindowEvent::KeyboardInput {
+                    device_id: event::DeviceId(DeviceId(-1)),
+                    event: event::KeyEvent {
+                        state,
+                        physical_key: keycodes::to_physical_key(code),
+                        logical_key: keycodes::to_logical(None, code),
+                        location: keycodes::to_location(code),
+                        repeat: false,
+                        text: None,
+                        platform_specific: KeyEventExtra {},
+                    },
+                    is_synthetic: true,
+                },
+            }, self.window_target());
+        }
+        if previous {
+            callback(event::Event::WindowEvent {
+                window_id: window::WindowId(WindowId),
+                event: event::WindowEvent::ModifiersChanged(crate::keyboard::ModifiersState::empty().into()),
+            }, self.window_target());
+        }
     }
 
     pub fn run<F>(mut self, event_handler: F) -> Result<(), EventLoopError>
