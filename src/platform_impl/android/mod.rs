@@ -140,6 +140,7 @@ pub struct EventLoop<T: 'static> {
     loop_running: bool,                        // Dispatched `NewEvents<Init>`
     running: bool,
     pending_redraw: bool,
+    pending_resize: bool,
     cause: StartCause,
     ignore_volume_keys: bool,
     combining_accent: Option<char>,
@@ -189,6 +190,7 @@ impl<T: 'static> EventLoop<T> {
             loop_running: false,
             running: false,
             pending_redraw: false,
+            pending_resize: false,
             cause: StartCause::Init,
             ignore_volume_keys: attributes.ignore_volume_keys,
             combining_accent: None,
@@ -203,7 +205,7 @@ impl<T: 'static> EventLoop<T> {
 
         let cause = self.cause;
         let mut pending_redraw = self.pending_redraw;
-        let mut resized = false;
+        let mut resized = self.pending_resize;
 
         callback(event::Event::NewEvents(cause), self.window_target());
 
@@ -212,6 +214,8 @@ impl<T: 'static> EventLoop<T> {
 
             match event {
                 MainEvent::InitWindow { .. } => {
+                    resized = true;
+                    pending_redraw = true;
                     callback(event::Event::Resumed, self.window_target());
                 },
                 MainEvent::TerminateWindow { .. } => {
@@ -220,7 +224,8 @@ impl<T: 'static> EventLoop<T> {
                 MainEvent::WindowResized { .. } => resized = true,
                 MainEvent::RedrawNeeded { .. } => pending_redraw = true,
                 MainEvent::ContentRectChanged { .. } => {
-                    warn!("TODO: find a way to notify application of content rect change");
+                    resized = true;
+                    pending_redraw = true;
                 },
                 MainEvent::GainedFocus => {
                     HAS_FOCUS.store(true, Ordering::Relaxed);
@@ -272,6 +277,8 @@ impl<T: 'static> EventLoop<T> {
                 MainEvent::Resume { .. } => {
                     debug!("App Resumed - is running");
                     self.running = true;
+                    resized = true;
+                    pending_redraw = true;
                 },
                 MainEvent::SaveState { .. } => {
                     // XXX: how to forward this state to applications?
@@ -291,8 +298,8 @@ impl<T: 'static> EventLoop<T> {
                     self.window_target().exit();
                 },
                 MainEvent::InsetsChanged { .. } => {
-                    // XXX: how to forward this state to applications?
-                    warn!("TODO: handle Android InsetsChanged notification");
+                    resized = true;
+                    pending_redraw = true;
                 },
                 unknown => {
                     trace!("Unknown MainEvent {unknown:?} (ignored)");
@@ -329,14 +336,13 @@ impl<T: 'static> EventLoop<T> {
         }
 
         if self.running {
-            if resized {
-                let size = if let Some(native_window) = self.android_app.native_window().as_ref() {
+            if let Some(native_window) = self.android_app.native_window().filter(|_| resized) {
+                let size = {
                     let width = native_window.width() as _;
                     let height = native_window.height() as _;
                     PhysicalSize::new(width, height)
-                } else {
-                    PhysicalSize::new(0, 0)
                 };
+                resized = false;
                 let event = event::Event::WindowEvent {
                     window_id: window::WindowId(WindowId),
                     event: event::WindowEvent::Resized(size),
@@ -359,6 +365,7 @@ impl<T: 'static> EventLoop<T> {
         callback(event::Event::AboutToWait, self.window_target());
 
         self.pending_redraw = pending_redraw;
+        self.pending_resize = resized;
     }
 
     fn handle_input_event<F>(
