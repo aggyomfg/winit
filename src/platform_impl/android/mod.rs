@@ -529,7 +529,7 @@ impl<T: 'static> EventLoop<T> {
                         text: None,
                         platform_specific: KeyEventExtra {},
                     },
-                    is_synthetic: true,
+                    is_synthetic: false,
                 },
             }, self.window_target());
         }
